@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   START_FEN,
+  applyLiveEvalToGraph,
   calculateMaterialAdvantage,
   classifyMoveQuality,
   filterCandidates,
@@ -100,6 +101,26 @@ describe('frontend/src/utils/evaluation', () => {
     assert.equal(getGraphDisplayEval(15, 'black'), -10);
     assert.equal(getGraphDisplayEval(-15, 'black'), 10);
     assert.equal(Object.is(getGraphDisplayEval(0, 'black'), 0), true);
+  });
+
+  it('overlays live evaluation onto the active graph point without mutating original data', () => {
+    const base: GraphPoint[] = [
+      { move: 0, eval: 0, quality: 'normal', analyzed: true },
+      { move: 1, eval: 0.25, quality: 'best', analyzed: true },
+      { move: 2, eval: 0, quality: 'normal', analyzed: false }
+    ];
+
+    assert.equal(applyLiveEvalToGraph(base, 1, null), base);
+    assert.equal(applyLiveEvalToGraph(base, 1, 0.25), base);
+    assert.equal(applyLiveEvalToGraph(base, 5, 1.5), base);
+
+    const updated = applyLiveEvalToGraph(base, 2, -1.75);
+    assert.notEqual(updated, base);
+    assert.equal(base[2].eval, 0);
+    assert.equal(base[2].analyzed, false);
+    assert.equal(updated[2].eval, -1.75);
+    assert.equal(updated[2].analyzed, true);
+    assert.equal(updated[1].eval, 0.25);
   });
 
   it('calculates material balance and filters secondary candidates', () => {

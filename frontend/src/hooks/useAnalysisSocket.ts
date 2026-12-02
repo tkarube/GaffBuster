@@ -64,6 +64,9 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
 
   const [wsStatus, setWsStatus] = useState<WsStatus>('connecting');
   const [evaluation, setEvaluation] = useState<string | null>(null);
+  const [liveEval, setLiveEval] = useState<{ fen: string; score: number; label: string } | null>(
+    null
+  );
   const [candidates, setCandidates] = useState<CandidateMove[]>([]);
   const [elapsedTime, setElapsedTime] = useState('0.0s');
   const [isScanning, setIsScanning] = useState<number | false>(false);
@@ -76,6 +79,7 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
   const scanTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const evalRef = useRef<string | null>(null);
+  const liveEvalRef = useRef<{ fen: string; score: number; label: string } | null>(null);
   const candidatesRef = useRef<CandidateMove[]>([]);
   const currentScanEvalRef = useRef<{ score: number; label: string; quality: MoveQuality } | null>(
     null
@@ -148,7 +152,9 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
         onLocalCacheChanged: notifyCache
       } = latestRef.current;
 
-      if (shouldCountStats && idx > 0) {
+      const isResearchMove = latestBranchingPoint !== null && idx > latestBranchingPoint;
+
+      if (shouldCountStats && idx > 0 && !isResearchMove) {
         const playerMoved: PlayerColor = idx % 2 !== 0 ? 'w' : 'b';
         const target = latestUserColor === playerMoved ? statsRef.current : opponentStatsRef.current;
         incrementMoveStats(target, quality);
@@ -156,7 +162,7 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
       }
 
       const gameId = currentGameIdRef.current;
-      if (!allFensRef.current[idx] || !gameId) return;
+      if (!allFensRef.current[idx] || (!gameId && !isResearchMove)) return;
 
       const newData = [...graphDataRef.current];
       while (newData.length <= idx) {
@@ -167,7 +173,7 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
       const processedData = postProcessGraphData(newData, allFensRef.current);
       graphDataRef.current = processedData;
 
-      if (latestBranchingPoint === null || idx <= latestBranchingPoint) {
+      if (!isResearchMove) {
         const mainData = [...originalGraphDataRef.current];
         if (mainData[idx]) {
           mainData[idx] = { ...mainData[idx], eval: score, quality, analyzed: true };
@@ -177,6 +183,8 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
 
       pushGraph([...processedData]);
       dirtyRef.current.graph = false;
+
+      if (!gameId || isResearchMove) return;
 
       const evalData = processedData
         .filter((d) => d.analyzed)
@@ -207,11 +215,14 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
     if (socketRef.current?.readyState !== WebSocket.OPEN || !fenRef.current) return;
 
     if (fenRef.current === START_FEN) {
+      const startEval = { fen: START_FEN, score: 0, label: '0.00' };
       evalRef.current = '0.00';
+      liveEvalRef.current = startEval;
       candidatesRef.current = [];
       analysisStartTimeRef.current = null;
       lastElapsedStrRef.current = '0.0s';
       setEvaluation('0.00');
+      setLiveEval(startEval);
       setCandidates([]);
       setElapsedTime('0.0s');
       sendWs({ type: 'stop' });
@@ -224,6 +235,8 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
       mainAnalysisTurnRef.current = fenRef.current.split(' ')[1] as PlayerColor;
       candidatesRef.current = [];
       evalRef.current = null;
+      liveEvalRef.current = null;
+      setLiveEval(null);
       dirtyRef.current.candidates = true;
       dirtyRef.current.eval = true;
       analysisStartTimeRef.current = Date.now();
@@ -293,6 +306,7 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
       if (dirtyRef.current.eval) {
         dirtyRef.current.eval = false;
         setEvaluation(evalRef.current);
+        setLiveEval(liveEvalRef.current);
       }
       if (dirtyRef.current.candidates) {
         dirtyRef.current.candidates = false;
@@ -396,14 +410,15 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
             } else {
               setIsScanning(false);
               setScanQueueLength(0);
-              latestRef.current.onScanFinished(latestRef.current.scanDepth);
-              sendWs({ type: 'upgrade_main_engine' });
-
-              const gameId = currentGameIdRef.current;
-              if (gameId) {
-                markLocalAnalysisCompleted(gameId);
-                latestRef.current.onLocalCacheChanged(gameId);
+              if (latestRef.current.branchingPoint === null) {
+                latestRef.current.onScanFinished(latestRef.current.scanDepth);
+                const gameId = currentGameIdRef.current;
+                if (gameId) {
+                  markLocalAnalysisCompleted(gameId);
+                  latestRef.current.onLocalCacheChanged(gameId);
+                }
               }
+              sendWs({ type: 'upgrade_main_engine' });
               startMainAnalysis();
             }
             return;
@@ -418,7 +433,9 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
               typeof lastIdx === 'number' &&
               lastIdx === isScanningRef.current &&
               allFensRef.current[lastIdx] &&
-              currentGameIdRef.current
+              (currentGameIdRef.current ||
+                (latestRef.current.branchingPoint !== null &&
+                  lastIdx > latestRef.current.branchingPoint))
             ) {
               const turn = allFensRef.current[lastIdx].split(' ')[1] as PlayerColor;
               const parsed = parseStockfishScore(message.data, turn);
@@ -461,6 +478,11 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
 
             if (rank === 1) {
               evalRef.current = parsed.label;
+              liveEvalRef.current = {
+                fen: lastAnalyzedFenRef.current || fenRef.current,
+                score: parsed.score,
+                label: parsed.label
+              };
               dirtyRef.current.eval = true;
             }
           }
@@ -504,10 +526,12 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
     lastElapsedStrRef.current = '0.0s';
     setElapsedTime('0.0s');
     evalRef.current = null;
+    liveEvalRef.current = null;
     candidatesRef.current = [];
     lastAnalyzedFenRef.current = null;
     setCandidates([]);
     setEvaluation(null);
+    setLiveEval(null);
 
     if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
     isScanningRef.current = false;
@@ -536,6 +560,7 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
   return {
     wsStatus,
     evaluation,
+    liveEval,
     candidates,
     elapsedTime,
     isScanning,

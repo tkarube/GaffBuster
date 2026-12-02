@@ -36,6 +36,7 @@ interface CustomDotProps {
   cx?: number;
   cy?: number;
   payload?: GraphPoint;
+  currentIndex: number;
 }
 
 const QUALITY_DOT_COLORS: Record<MoveQuality, string> = {
@@ -48,13 +49,24 @@ const QUALITY_DOT_COLORS: Record<MoveQuality, string> = {
   normal: '#4caf50'
 };
 
-const CustomDot = ({ cx, cy, payload }: CustomDotProps) => {
+const CustomDot = ({ cx, cy, payload, currentIndex }: CustomDotProps) => {
   if (!payload || cx === undefined || cy === undefined) return null;
   const q: MoveQuality = payload.quality || 'normal';
   const color = QUALITY_DOT_COLORS[q] || QUALITY_DOT_COLORS.normal;
-  const radius =
+  const isCurrent = payload.move === currentIndex;
+  const baseRadius =
     q === 'brilliant' || q === 'blunder' || q === 'miss' ? 4 : q === 'normal' ? 1.5 : 3;
-  return <circle cx={cx} cy={cy} r={radius} fill={color} stroke="none" />;
+  const radius = isCurrent ? Math.max(baseRadius, 4) : baseRadius;
+  return (
+    <circle
+      cx={cx}
+      cy={cy}
+      r={radius}
+      fill={color}
+      stroke={isCurrent ? '#ffffff' : 'none'}
+      strokeWidth={isCurrent ? 1.5 : 0}
+    />
+  );
 };
 
 interface ChartMouseState {
@@ -156,7 +168,7 @@ export const EvaluationGraphView = memo(
               dataKey="displayEval"
               stroke="#4caf50"
               strokeWidth={2}
-              dot={<CustomDot />}
+              dot={<CustomDot currentIndex={currentIndex} />}
               activeDot={false}
               isAnimationActive={false}
             />

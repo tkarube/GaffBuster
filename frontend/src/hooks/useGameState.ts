@@ -13,7 +13,9 @@ import type {
 } from '../types/chess';
 import {
   START_FEN,
+  applyLiveEvalToGraph,
   calculateMaterialAdvantage,
+  classifyMoveQuality,
   createEmptyStats,
   filterCandidates,
   formatEvalScore,
@@ -91,6 +93,7 @@ export function useGameState({
   const {
     wsStatus,
     evaluation,
+    liveEval,
     candidates,
     elapsedTime,
     isScanning,
@@ -224,7 +227,10 @@ export function useGameState({
         eval: graphDataRef.current[newIndex - 1]?.eval || 0,
         quality: 'normal'
       };
-      const updatedGraph: GraphPoint[] = [...graphDataRef.current.slice(0, newIndex), newPoint];
+      const updatedGraph: GraphPoint[] = postProcessGraphData(
+        [...graphDataRef.current.slice(0, newIndex), newPoint],
+        newAllFens
+      );
       graphDataRef.current = updatedGraph;
       setGraphData(updatedGraph);
 
@@ -493,6 +499,45 @@ export function useGameState({
     ]
   );
 
+  // Reflect real-time evaluation directly into Research Mode branch points so prior branch moves retain their eval
+  useEffect(() => {
+    if (
+      !liveEval ||
+      liveEval.fen !== fen ||
+      branchingPoint === null ||
+      currentIndex <= branchingPoint
+    ) {
+      return;
+    }
+
+    const currentPoint = graphDataRef.current[currentIndex];
+    if (!currentPoint) return;
+    if (currentPoint.analyzed && Math.abs(currentPoint.eval - liveEval.score) < 0.001) return;
+
+    const prevEval =
+      currentIndex > 0 && graphDataRef.current[currentIndex - 1]
+        ? graphDataRef.current[currentIndex - 1].eval
+        : 0;
+    const quality = classifyMoveQuality(liveEval.score, prevEval, currentIndex);
+
+    const updated = [...graphDataRef.current];
+    updated[currentIndex] = {
+      ...currentPoint,
+      eval: liveEval.score,
+      quality,
+      analyzed: true
+    };
+    graphDataRef.current = updated;
+    setGraphData(updated);
+  }, [liveEval, fen, branchingPoint, currentIndex]);
+
+  const activeLiveScore = liveEval && liveEval.fen === fen ? liveEval.score : null;
+
+  const chartData = useMemo(() => {
+    const base = graphData.map((d) => ({ ...d, analyzed: d.analyzed ?? true }));
+    return applyLiveEvalToGraph(base, currentIndex, activeLiveScore);
+  }, [graphData, currentIndex, activeLiveScore]);
+
   const currentMoveQuality = graphData[currentIndex]?.quality;
   const qualityInfo = useMemo(
     () => getQualityDisplayInfo(currentMoveQuality, currentIndex, userColor),
@@ -507,15 +552,10 @@ export function useGameState({
   );
 
   const currentGraphEval = useMemo(() => {
-    const point = graphData[currentIndex];
+    const point = chartData[currentIndex];
     if (!point || !point.analyzed) return null;
     return formatEvalScore(point.eval);
-  }, [graphData, currentIndex]);
-
-  const chartData = useMemo(
-    () => graphData.map((d) => ({ ...d, analyzed: d.analyzed ?? true })),
-    [graphData]
-  );
+  }, [chartData, currentIndex]);
 
   const canResume = branchingPoint !== null && hasOriginalGame;
 

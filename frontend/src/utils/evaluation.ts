@@ -238,6 +238,31 @@ export function getGraphDisplayEval(
 }
 
 /**
+ * Overlay a live real-time engine evaluation onto the active move index of graph data.
+ * Returns the original array reference when no update is needed.
+ */
+export function applyLiveEvalToGraph(
+  data: GraphPoint[],
+  currentIndex: number,
+  liveScore: number | null
+): GraphPoint[] {
+  if (liveScore === null || currentIndex < 0 || currentIndex >= data.length) {
+    return data;
+  }
+  const current = data[currentIndex];
+  if (current.analyzed && Math.abs(current.eval - liveScore) < 0.001) {
+    return data;
+  }
+  const next = data.slice();
+  next[currentIndex] = {
+    ...current,
+    eval: liveScore,
+    analyzed: true
+  };
+  return next;
+}
+
+/**
  * Filter candidate lines so secondary lines stay within 1.0 pawn of the best move.
  */
 export function filterCandidates(candidates: CandidateMove[], fen: string): CandidateMove[] {
