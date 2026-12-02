@@ -40,7 +40,7 @@ async function hashAll() {
     atomicWriteJson(usersPath, newUsers);
     console.log(`\nSuccess! ${count} new user(s) secured in users.json.`);
     console.log('Usernames are now SHA-256 hashes and passwords are bcrypt hashes.');
-    console.log('IMPORTANT: Restart containers with "make restart" to apply changes.');
+    console.log('Changes are automatically reloaded by the backend without restarting.');
 }
 
 hashAll().catch((err) => {

@@ -47,8 +47,8 @@ export function TopLinesPanel({ candidates, elapsedTime, onSelectMove }: TopLine
             return (
               <tr
                 key={rank}
+                className="candidate-row"
                 onClick={() => onSelectMove(candidate.move)}
-                style={{ cursor: 'pointer' }}
                 title={`Play ${candidate.move} in Research Mode`}
               >
                 <td>{rank}</td>

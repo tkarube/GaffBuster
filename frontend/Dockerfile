@@ -1,16 +1,24 @@
-FROM node:22-slim
+FROM node:22-slim AS builder
 
 WORKDIR /app
 
-# Copy package files and install dependencies
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
-# Copy the rest of the frontend code
 COPY . .
+RUN npm run build
 
-# Expose the frontend port
+# Serve the compiled production bundle over HTTPS on port 5173
+FROM node:22-slim AS production
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci
+
+COPY vite.config.ts ./
+COPY --from=builder /app/dist ./dist
+
 EXPOSE 5173
 
-# Start the frontend dev server with exec form to handle signals correctly
-CMD ["./node_modules/.bin/vite", "--host", "0.0.0.0"]
+CMD ["./node_modules/.bin/vite", "preview", "--host", "0.0.0.0", "--port", "5173"]

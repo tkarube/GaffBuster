@@ -3,15 +3,17 @@
 GaffBuster is a high-performance, web-based chess analysis application powered by **Stockfish 18**. It imports games from Chess.com or local PGNs, visualizes evaluation trends with real-time graphs, and performs deep game reviews with move quality classification.
 
 ## Recent Architecture & Quality Improvements
--   **Modular Frontend & Backend**: Split the frontend into typed modules (`types/`, `utils/`, `hooks/`, `components/`) and extracted shared backend utilities (`backend/lib/`) for authentication, UCI evaluation parsing, Stockfish process lifecycle, and atomic file storage.
+-   **Modular Frontend & Backend**: Split the frontend into strict TypeScript modules (`types/`, `utils/`, `hooks/` including `useGameState`, `components/`) and extracted backend REST routes (`backend/routes/`), WebSocket sessions (`backend/ws/`), and shared utilities (`backend/lib/`).
 -   **Interactive Top Lines Research Mode**: Clicking any candidate line in the **Top Lines** table plays that move directly on the board and enters Research Mode (branching), with seamless return to the main line when navigating back to or before the branch origin.
--   **Configurable Bot Polling Interval**: `analysis-bot.js` now honors `analysisIntervalHours` in `backend/config.json` (falling back to 10 minutes when unset or invalid).
+-   **Live-Reloading User Store**: Changes made to `backend/users.json` via `make add-user` are detected automatically by file mtime and applied without restarting the backend container.
+-   **Configurable Bot Polling Interval**: `analysis-bot.js` honors `analysisIntervalHours` in `backend/config.json` (falling back to 10 minutes when unset or invalid).
+-   **Unified Multi-Stage Docker Builds & Production Frontend**: Consolidated `backend/Dockerfile` into shared multi-stage targets (`backend` and `analysis-bot`), served the compiled production frontend bundle with vendor chunk splitting, and audited dependencies to 0 known vulnerabilities.
 -   **Reliability & Performance Fixes**:
     *   Eliminated stale closures during game switching (ensuring accurate YOU vs. OPPONENT review statistics and server saves).
     *   Added dirty-flag tracking to the 250ms UI sync loop and in-memory caching for `localStorage` status checks to eliminate idle re-renders.
     *   Switched WebSocket upgrade authentication to asynchronous `bcrypt.compare` with support for passwords containing `:`.
     *   Added atomic JSON writes (temp file + rename) and per-file error isolation for local PGN loading.
--   **Automated Test Suite**: Added unit tests for both backend and frontend pure logic via Node's built-in test runner (`npm test`).
+-   **Automated Test Suite**: Added unit and REST API integration tests for both backend and frontend via Node's built-in test runner (`npm test`).
 
 ## Release History
 
@@ -80,7 +82,7 @@ make add-user user=your_name pass=your_password
 # Or run interactively with masked password input:
 node backend/manage-users.js
 ```
-Restart containers with `make restart` after updating users if services are already running.
+Changes to `backend/users.json` are automatically reloaded by the backend without restarting containers.
 
 ### 4. Launch
 ```bash
@@ -94,22 +96,28 @@ Access the application at `https://localhost:5000`.
 ```text
 GaffBuster/
 ├── backend/
-│   ├── index.js                  # HTTPS Express API, reverse proxy, and WebSocket engine server
+│   ├── Dockerfile                # Multi-stage build (base, backend, analysis-bot targets)
+│   ├── index.js                  # HTTPS Express server, auth middleware, reverse proxy bootstrap
 │   ├── analysis-bot.js           # Parallel background Stockfish worker pool daemon
 │   ├── manage-users.js           # Interactive CLI to add/update hashed user credentials
 │   ├── hash-passwords.js         # Utility to migrate plaintext users.json entries to hashes
+│   ├── routes/
+│   │   └── api.js                # Express router for all /api/* endpoints
+│   ├── ws/
+│   │   └── engine-session.js     # WebSocket Stockfish session and pause-file coordination
 │   ├── lib/
-│   │   ├── auth.js               # SHA-256 username hashing, Basic Auth parsing, async bcrypt
+│   │   ├── auth.js               # SHA-256 hashing, Basic Auth parsing, async bcrypt, live user store
 │   │   ├── eval-utils.js         # UCI info parsing, White-POV conversion, post-processing
 │   │   ├── stockfish-process.js  # Process spawn, UCI configuration, 50/50 split, cleanup
 │   │   └── storage.js            # Game ID validation, atomic JSON writes, resilient PGN loader
-│   └── tests/                    # Backend unit tests (node --test)
+│   └── tests/                    # Backend unit & API integration tests (node --test)
 └── frontend/
+    ├── Dockerfile                # Multi-stage production build served over HTTPS via vite preview
     ├── src/
-    │   ├── App.tsx               # Top-level state orchestration
-    │   ├── types/chess.ts        # Shared TypeScript interfaces and domain types
+    │   ├── App.tsx               # Top-level layout orchestration
+    │   ├── types/chess.ts        # Shared strict TypeScript interfaces and domain types
     │   ├── utils/                # Pure evaluation, move quality, cache, and UCI move utilities
-    │   ├── hooks/                # useAnalysisSocket (WS/scan) and useChessGames (API/cache)
+    │   ├── hooks/                # useGameState, useAnalysisSocket, and useChessGames
     │   └── components/           # BoardSection, EvaluationBar/Graph, LiveStats, GameReview, TopLines, GameList
     └── tests/                    # Frontend unit tests (node --test)
 ```

@@ -86,7 +86,7 @@ async function main() {
     atomicWriteJson(usersPath, users);
 
     console.log('Success! User added/updated.');
-    console.log('Remember to run "make restart" to apply changes if the service is running.');
+    console.log('Changes are automatically reloaded by the backend without restarting.');
 }
 
 main().catch((err) => {

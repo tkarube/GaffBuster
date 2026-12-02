@@ -1,7 +1,9 @@
 services:
   backend:
     user: "1000:1000"
-    build: ./backend
+    build:
+      context: ./backend
+      target: backend
     ports:
       - "5000:5000"
     environment:
@@ -20,7 +22,7 @@ services:
     user: "1000:1000"
     build:
       context: ./backend
-      dockerfile: Dockerfile.analysis-bot
+      target: analysis-bot
     volumes:
       - ./backend/config.json:/app/config.json
       - ./backend/analyzed_games.json:/app/analyzed_games.json
@@ -30,6 +32,4 @@ services:
 
   frontend:
     build: ./frontend
-    volumes:
-      - /app/node_modules
-      - ./frontend:/app
+    restart: unless-stopped

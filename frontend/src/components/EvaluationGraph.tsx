@@ -73,20 +73,7 @@ interface EvaluationGraphViewProps {
 export const EvaluationGraphView = memo(
   ({ data, currentIndex, onJump, branchingPoint, userColor, onHover }: EvaluationGraphViewProps) => {
     if (data.length === 0) {
-      return (
-        <div
-          style={{
-            height: '100px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: '#666',
-            fontSize: '12px'
-          }}
-        >
-          Analyzing...
-        </div>
-      );
+      return <div className="graph-empty-placeholder">Analyzing...</div>;
     }
 
     // Visual orientation is fixed to White-POV (Up = White, Down = Black)

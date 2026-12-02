@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const fs = require('fs');
 
 /**
  * Hash a username with SHA-256 to match keys stored in users.json.
@@ -52,8 +53,51 @@ async function verifyCredentials(username, password, users) {
     return bcrypt.compare(password, hashedPassword);
 }
 
+/**
+ * Create a live-reloading user store backed by users.json.
+ * Checks file mtime on access and reloads without restarting the server,
+ * keeping the last valid snapshot if the file is temporarily unreadable.
+ * @param {string} usersPath
+ * @param {(msg: string) => void} [logFn]
+ */
+function createUserStore(usersPath, logFn = console.log) {
+    let cachedUsers = {};
+    let lastMtimeMs = -1;
+
+    const loadIfChanged = () => {
+        try {
+            const stat = fs.statSync(usersPath);
+            if (stat.mtimeMs !== lastMtimeMs) {
+                const parsed = JSON.parse(fs.readFileSync(usersPath, 'utf8'));
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    const isReload = lastMtimeMs !== -1;
+                    cachedUsers = parsed;
+                    lastMtimeMs = stat.mtimeMs;
+                    if (isReload) {
+                        logFn('[Backend] Reloaded users.json without restart');
+                    }
+                }
+            }
+        } catch (err) {
+            if (lastMtimeMs === -1) {
+                throw err;
+            }
+            logFn(`[Backend] Failed to reload users.json, keeping previous snapshot: ${err.message}`);
+        }
+        return cachedUsers;
+    };
+
+    // Perform initial synchronous load on startup to fail fast if missing/corrupt
+    loadIfChanged();
+
+    return {
+        getUsers: loadIfChanged
+    };
+}
+
 module.exports = {
     hashUsername,
     parseBasicAuthHeader,
-    verifyCredentials
+    verifyCredentials,
+    createUserStore
 };

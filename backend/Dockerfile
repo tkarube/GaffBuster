@@ -1,4 +1,4 @@
-FROM node:22-slim
+FROM node:22-slim AS base
 
 # Install dependencies for downloading and running Stockfish
 RUN apt-get update && apt-get install -y \
@@ -15,15 +15,32 @@ RUN wget https://github.com/official-stockfish/Stockfish/releases/download/sf_18
 
 WORKDIR /app
 
-# Copy package files and install dependencies
+# Install production Node dependencies once in the shared base stage
 COPY package*.json ./
-RUN npm install
+RUN npm ci --omit=dev
 
-# Copy the rest of the backend code
-COPY . .
+# --- Interactive API & WebSocket Backend ---
+FROM base AS backend
 
-# Expose the backend port
+COPY index.js .
+COPY lib ./lib
+COPY routes ./routes
+COPY ws ./ws
+COPY config.json.example .
+
 EXPOSE 5000
 
-# Start the backend
 CMD ["node", "index.js"]
+
+# --- Background Analysis Bot ---
+FROM base AS analysis-bot
+
+COPY analysis-bot.js .
+COPY lib ./lib
+COPY config.json.example .
+
+# Placeholders for mounted volumes
+RUN echo "[]" > analyzed_games.json \
+    && mkdir -p results pgns
+
+CMD ["node", "analysis-bot.js"]

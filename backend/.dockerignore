@@ -1,0 +1,7 @@
+node_modules
+results
+pgns
+config.json
+users.json
+analyzed_games.json
+tests
