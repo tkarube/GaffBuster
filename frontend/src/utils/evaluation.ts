@@ -323,14 +323,26 @@ export function updateGraphPointIfDeeper(
 }
 
 /**
- * Filter candidate lines so secondary lines stay within 1.0 pawn of the best move.
+ * Filter candidate lines so only legal moves for the given FEN are shown
+ * and secondary lines stay within 1.0 pawn of the best move.
  */
 export function filterCandidates(candidates: CandidateMove[], fen: string): CandidateMove[] {
   if (candidates.length === 0) return [];
   const bestScore = parseFloat(candidates[0].score);
   const isWhiteTurn = fen.includes(' w ');
 
+  let legalUciSet: Set<string> | null = null;
+  try {
+    const chess = new Chess(fen);
+    legalUciSet = new Set(
+      chess.moves({ verbose: true }).map((m) => `${m.from}${m.to}${m.promotion || ''}`)
+    );
+  } catch {
+    legalUciSet = null;
+  }
+
   return candidates.filter((candidate, idx) => {
+    if (legalUciSet && !legalUciSet.has(candidate.move)) return false;
     if (idx === 0) return true;
     const currentScore = parseFloat(candidate.score);
     if (Number.isNaN(bestScore) || Number.isNaN(currentScore)) return true;

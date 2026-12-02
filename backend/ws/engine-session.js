@@ -201,6 +201,7 @@ function attachEngineWebSocket(wss, { config, resultsDir, pauseFile }) {
                     }
                     case 'stop': {
                         if (stockfishMain && stockfishMain.stdin.writable) {
+                            stockfishMain.ignoreUntilReady = true;
                             stockfishMain.stdin.write('stop\n');
                         }
                         break;

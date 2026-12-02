@@ -679,7 +679,10 @@ export function useGameState({
   );
 
   const materialAdvantage = useMemo(() => calculateMaterialAdvantage(fen), [fen]);
-  const filteredCandidates = useMemo(() => filterCandidates(candidates, fen), [candidates, fen]);
+  const filteredCandidates = useMemo(
+    () => (currentIndex === 0 || fen === START_FEN ? [] : filterCandidates(candidates, fen)),
+    [candidates, currentIndex, fen]
+  );
   const currentStatus = useMemo(
     () => getGameStatusMessage(fen, currentIndex, allFens.length, pgnResult),
     [fen, currentIndex, allFens.length, pgnResult]

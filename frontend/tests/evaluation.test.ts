@@ -169,7 +169,8 @@ describe('frontend/src/utils/evaluation', () => {
       [
         { rank: 1, move: 'e2e4', score: '+1.00' },
         { rank: 2, move: 'd2d4', score: '+0.40' },
-        { rank: 3, move: 'a2a3', score: '-0.50' }
+        { rank: 3, move: 'a2a3', score: '-0.50' },
+        { rank: 4, move: 'f4c7', score: '+0.90' } // illegal stale move on START_FEN
       ],
       START_FEN
     );

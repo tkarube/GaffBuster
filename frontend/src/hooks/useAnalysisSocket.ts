@@ -244,9 +244,12 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
 
     if (fenRef.current === START_FEN) {
       const startEval: LiveEvaluation = { fen: START_FEN, score: 0, label: '0.00', depth: 0 };
+      lastAnalyzedFenRef.current = START_FEN;
       evalRef.current = '0.00';
       liveEvalRef.current = startEval;
       candidatesRef.current = [];
+      dirtyRef.current.eval = false;
+      dirtyRef.current.candidates = false;
       analysisStartTimeRef.current = null;
       lastElapsedStrRef.current = '0.0s';
       setEvaluation('0.00');
@@ -264,8 +267,9 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
       candidatesRef.current = [];
       evalRef.current = null;
       liveEvalRef.current = null;
+      setCandidates([]);
       setLiveEval(null);
-      dirtyRef.current.candidates = true;
+      dirtyRef.current.candidates = false;
       dirtyRef.current.eval = true;
       analysisStartTimeRef.current = Date.now();
       sendWs({ type: 'stop' });
@@ -489,6 +493,7 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
         }
 
         if (message.type === 'info' && message.engine === 'main' && message.data) {
+          if (fenRef.current === START_FEN) return;
           const line = message.data;
           const pvMatch = line.match(/multipv\s+(\d+)/);
           if (!pvMatch) return;
