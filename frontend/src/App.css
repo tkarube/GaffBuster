@@ -336,6 +336,7 @@ header h1 {
 }
 
 .review-col h4 {
+  width: 100%;
   margin: 0 0 5px 0;
   font-size: 0.7rem;
   text-align: center;
@@ -344,12 +345,70 @@ header h1 {
 }
 
 .stat-row {
-  display: flex;
+  position: relative;
+  display: inline-flex;
   align-items: center;
   gap: 5px;
   font-size: 0.75rem;
   margin-bottom: 2px;
   color: #bbb;
+  cursor: help;
+}
+
+.review-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.stat-tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background-color: rgba(18, 18, 18, 0.96);
+  border: 1px solid #555;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+}
+
+.review-col:last-child .stat-tooltip {
+  left: auto;
+  right: 0;
+}
+
+.stat-row:hover .stat-tooltip,
+.stat-row:focus-visible .stat-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.stat-tooltip-title {
+  font-size: 0.78rem;
+  line-height: 1.2;
+}
+
+.stat-tooltip-title.brilliant { color: #26c2a3; }
+.stat-tooltip-title.great { color: #76b865; }
+.stat-tooltip-title.best { color: #9cc45e; }
+.stat-tooltip-title.mistake { color: #ffa459; }
+.stat-tooltip-title.miss { color: #ff5c5c; }
+.stat-tooltip-title.blunder { color: #e04f4b; }
+
+.stat-tooltip-desc {
+  font-size: 0.68rem;
+  color: #ccc;
 }
 
 .badge {
