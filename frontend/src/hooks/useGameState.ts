@@ -55,6 +55,7 @@ export function useGameState({
   const [players, setPlayers] = useState<PlayersInfo>({ white: 'White', black: 'Black' });
   const [userColor, setUserColor] = useState<PlayerColor | null>(null);
   const [branchingPoint, setBranchingPoint] = useState<number | null>(null);
+  const [hasOriginalGame, setHasOriginalGame] = useState(false);
 
   const [isPreAnalyzed, setIsPreAnalyzed] = useState<number | false>(false);
   const [currentlyAnalyzingGameId, setCurrentlyAnalyzingGameId] = useState<string | null>(null);
@@ -117,6 +118,46 @@ export function useGameState({
     onLocalCacheChanged
   });
 
+  const restoreOriginalGame = useCallback(
+    (targetIndex: number) => {
+      const main = originalGameRef.current;
+      if (!main) return;
+
+      setAllFens(main.allFens);
+      allFensRef.current = main.allFens;
+      setMoveHistory(main.moveHistory);
+      setLastMoveSquares(main.lastMoveSquares);
+      setPgnResult(main.pgnResult);
+      setBranchingPoint(null);
+
+      stopScan();
+
+      const restoredGraph = [...originalGraphDataRef.current];
+      graphDataRef.current = restoredGraph;
+      setGraphData(restoredGraph);
+
+      const safeIndex = Math.max(0, Math.min(targetIndex, main.allFens.length - 1));
+      setCurrentIndex(safeIndex);
+      setFen(main.allFens[safeIndex]);
+
+      if (!isPreAnalyzed) {
+        const missing = main.allFens
+          .map((f, i) => ({ fen: f, index: i }))
+          .filter(
+            (t) =>
+              t.index !== 0 &&
+              (!restoredGraph[t.index] ||
+                (restoredGraph[t.index].eval === 0 &&
+                  restoredGraph[t.index].quality === 'normal'))
+          );
+        if (missing.length > 0) {
+          enqueueScanTasks(missing);
+        }
+      }
+    },
+    [enqueueScanTasks, isPreAnalyzed, stopScan]
+  );
+
   const goToMove = useCallback(
     (index: number) => {
       const targetIndex = Number(index);
@@ -124,37 +165,7 @@ export function useGameState({
 
       // Returning to or before the branch origin restores the main game line
       if (branchingPoint !== null && targetIndex <= branchingPoint && originalGameRef.current) {
-        const main = originalGameRef.current;
-        setAllFens(main.allFens);
-        allFensRef.current = main.allFens;
-        setMoveHistory(main.moveHistory);
-        setLastMoveSquares(main.lastMoveSquares);
-        setBranchingPoint(null);
-
-        stopScan();
-
-        const restoredGraph = [...originalGraphDataRef.current];
-        graphDataRef.current = restoredGraph;
-        setGraphData(restoredGraph);
-
-        const safeIndex = Math.max(0, Math.min(targetIndex, main.allFens.length - 1));
-        setCurrentIndex(safeIndex);
-        setFen(main.allFens[safeIndex]);
-
-        if (!isPreAnalyzed) {
-          const missing = main.allFens
-            .map((f, i) => ({ fen: f, index: i }))
-            .filter(
-              (t) =>
-                t.index !== 0 &&
-                (!restoredGraph[t.index] ||
-                  (restoredGraph[t.index].eval === 0 &&
-                    restoredGraph[t.index].quality === 'normal'))
-            );
-          if (missing.length > 0) {
-            enqueueScanTasks(missing);
-          }
-        }
+        restoreOriginalGame(targetIndex);
         return;
       }
 
@@ -163,8 +174,13 @@ export function useGameState({
         setFen(allFens[targetIndex]);
       }
     },
-    [allFens, branchingPoint, enqueueScanTasks, isPreAnalyzed, stopScan]
+    [allFens, branchingPoint, restoreOriginalGame]
   );
+
+  const resumeGame = useCallback(() => {
+    if (branchingPoint === null || !originalGameRef.current) return;
+    restoreOriginalGame(branchingPoint);
+  }, [branchingPoint, restoreOriginalGame]);
 
   // Keyboard arrow navigation
   useEffect(() => {
@@ -239,6 +255,9 @@ export function useGameState({
     setFen(START_FEN);
     setPgnResult(null);
     setBranchingPoint(null);
+    setHasOriginalGame(false);
+    originalGameRef.current = null;
+    originalGraphDataRef.current = [];
     setIsPreAnalyzed(false);
 
     const emptyGraph: GraphPoint[] = [{ move: 0, eval: 0, quality: 'normal', analyzed: true }];
@@ -284,17 +303,20 @@ export function useGameState({
         resetForNewGame();
 
         const sanHistory = history.map((m) => m.san);
+        const initialResult = headers.Result || null;
         setAllFens(fens);
         allFensRef.current = fens;
         setLastMoveSquares(moveSqs);
         setMoveHistory(sanHistory);
-        setPgnResult(headers.Result || null);
+        setPgnResult(initialResult);
         setBranchingPoint(null);
         originalGameRef.current = {
           allFens: fens,
           moveHistory: sanHistory,
-          lastMoveSquares: moveSqs
+          lastMoveSquares: moveSqs,
+          pgnResult: initialResult
         };
+        setHasOriginalGame(true);
 
         setCurrentIndex(0);
         setFen(fens[0]);
@@ -495,6 +517,8 @@ export function useGameState({
     [graphData]
   );
 
+  const canResume = branchingPoint !== null && hasOriginalGame;
+
   return {
     fen,
     allFens,
@@ -505,6 +529,7 @@ export function useGameState({
     players,
     userColor,
     branchingPoint,
+    canResume,
     isPreAnalyzed,
     currentlyAnalyzingGameId,
     selectedGameId,
@@ -523,6 +548,7 @@ export function useGameState({
     currentGraphEval,
     chartData,
     goToMove,
+    resumeGame,
     applyUciMove,
     handlePieceDrop,
     flipBoard,

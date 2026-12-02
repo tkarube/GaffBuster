@@ -42,15 +42,33 @@ function readJsonSafe(filePath, fallback) {
 /**
  * Atomically write JSON to disk by writing to a temp file and renaming.
  * Prevents truncated/corrupt JSON files on abrupt process termination.
+ * Falls back to in-place write when the parent directory is read-only or
+ * the target is a single-file bind mount (e.g. Docker volumes).
  * @param {string} filePath
  * @param {unknown} data
  */
 function atomicWriteJson(filePath, data) {
     const dir = path.dirname(filePath);
     ensureDir(dir);
+    const serialized = JSON.stringify(data, null, 2);
     const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
-    fs.renameSync(tmpPath, filePath);
+
+    try {
+        fs.writeFileSync(tmpPath, serialized, 'utf8');
+        fs.renameSync(tmpPath, filePath);
+    } catch (err) {
+        try {
+            if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch {
+            // Ignore temp file cleanup errors
+        }
+
+        if (err && ['EACCES', 'EPERM', 'EBUSY', 'EXDEV', 'EROFS'].includes(err.code)) {
+            fs.writeFileSync(filePath, serialized, 'utf8');
+            return;
+        }
+        throw err;
+    }
 }
 
 /**

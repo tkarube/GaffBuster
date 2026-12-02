@@ -8,6 +8,7 @@ import type {
 } from '../types/chess';
 import {
   clearAllLocalAnalysis,
+  collectRecentChessComGames,
   readAllLocalAnalysisMap,
   readLocalAnalysis
 } from '../utils/game';
@@ -61,15 +62,13 @@ export function useChessGames() {
           return [];
         }
 
-        const latest = archives[archives.length - 1];
-        const gRes = await fetch(latest);
-        const gData = (await gRes.json()) as { games?: ChessComGame[] };
+        const recent = await collectRecentChessComGames(archives, async (archiveUrl) => {
+          const gRes = await fetch(archiveUrl);
+          if (!gRes.ok) return [];
+          const gData = (await gRes.json()) as { games?: ChessComGame[] };
+          return gData.games || [];
+        });
 
-        const finishedGames = (gData.games || [])
-          .filter((g) => Boolean(g.pgn) && Boolean(g.end_time))
-          .reverse();
-
-        const recent = finishedGames.slice(0, 10);
         setChessComGames(recent);
         return recent;
       } catch (err) {

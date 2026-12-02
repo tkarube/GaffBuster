@@ -27,9 +27,11 @@ interface BoardSectionProps {
   totalMoves: number;
   moveHistory: string[];
   branchingPoint: number | null;
+  canResume: boolean;
   onPieceDrop: (sourceSquare: string, targetSquare: string) => boolean;
   onFlipBoard: () => void;
   onGoToMove: (index: number) => void;
+  onResume: () => void;
   onReset: () => void;
 }
 
@@ -45,9 +47,11 @@ export function BoardSection({
   totalMoves,
   moveHistory,
   branchingPoint,
+  canResume,
   onPieceDrop,
   onFlipBoard,
   onGoToMove,
+  onResume,
   onReset
 }: BoardSectionProps) {
   const customArrows: Arrow[] = candidates.slice(0, 3).map((c, idx) => [
@@ -66,7 +70,7 @@ export function BoardSection({
   return (
     <div className="board-section">
       <div className="board-container">
-        <EvaluationBar evaluation={evaluation} />
+        <EvaluationBar evaluation={evaluation} boardOrientation={boardOrientation} />
         <div className="board-wrapper" onContextMenu={(e) => e.preventDefault()}>
           <Chessboard
             position={fen}
@@ -114,6 +118,16 @@ export function BoardSection({
         <button onClick={() => onGoToMove(totalMoves)} className="nav-btn">
           &gt;|
         </button>
+        {canResume && (
+          <button
+            type="button"
+            onClick={onResume}
+            className="nav-btn resume-btn"
+            title="Return to original game"
+          >
+            Resume
+          </button>
+        )}
       </div>
 
       <div className="move-history">

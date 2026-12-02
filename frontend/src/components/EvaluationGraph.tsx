@@ -9,8 +9,8 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
-import type { GraphPoint, MoveQuality, PlayerColor } from '../types/chess';
-import { formatEvalScore, getEvalColorClass } from '../utils/evaluation';
+import type { BoardOrientation, GraphPoint, MoveQuality, PlayerColor } from '../types/chess';
+import { formatEvalScore, getEvalColorClass, getGraphDisplayEval } from '../utils/evaluation';
 
 interface CustomTooltipProps {
   active?: boolean;
@@ -67,19 +67,28 @@ interface EvaluationGraphViewProps {
   onJump: (index: number) => void;
   branchingPoint: number | null;
   userColor: PlayerColor | null;
+  boardOrientation: BoardOrientation;
   onHover?: (index: number | null, evalLabel: string | null) => void;
 }
 
 export const EvaluationGraphView = memo(
-  ({ data, currentIndex, onJump, branchingPoint, userColor, onHover }: EvaluationGraphViewProps) => {
+  ({
+    data,
+    currentIndex,
+    onJump,
+    branchingPoint,
+    userColor,
+    boardOrientation,
+    onHover
+  }: EvaluationGraphViewProps) => {
     if (data.length === 0) {
       return <div className="graph-empty-placeholder">Analyzing...</div>;
     }
 
-    // Visual orientation is fixed to White-POV (Up = White, Down = Black)
+    // Match vertical orientation to board orientation (Up = bottom player's advantage)
     const orientedData = data.map((d) => ({
       ...d,
-      displayEval: Math.max(-10, Math.min(10, d.eval))
+      displayEval: getGraphDisplayEval(d.eval, boardOrientation)
     }));
 
     const parseIdx = (state: ChartMouseState): number | null => {

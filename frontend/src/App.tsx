@@ -44,6 +44,7 @@ function App() {
     players,
     userColor,
     branchingPoint,
+    canResume,
     isPreAnalyzed,
     currentlyAnalyzingGameId,
     selectedGameId,
@@ -62,6 +63,7 @@ function App() {
     currentGraphEval,
     chartData,
     goToMove,
+    resumeGame,
     applyUciMove,
     handlePieceDrop,
     flipBoard,
@@ -119,9 +121,11 @@ function App() {
           totalMoves={allFens.length - 1}
           moveHistory={moveHistory}
           branchingPoint={branchingPoint}
+          canResume={canResume}
           onPieceDrop={handlePieceDrop}
           onFlipBoard={flipBoard}
           onGoToMove={goToMove}
+          onResume={resumeGame}
           onReset={resetBoard}
         />
 
@@ -161,6 +165,7 @@ function App() {
                 onJump={goToMove}
                 branchingPoint={branchingPoint}
                 userColor={userColor}
+                boardOrientation={boardOrientation}
                 onHover={handleGraphHover}
               />
             </div>

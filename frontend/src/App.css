@@ -91,6 +91,10 @@ header h1 {
   margin: 5px 0;
 }
 
+.evaluation-bar.flipped {
+  flex-direction: column;
+}
+
 .evaluation-bar-fill {
   background-color: #fff;
   width: 100%;
@@ -143,6 +147,7 @@ header h1 {
   display: flex;
   gap: 10px;
   justify-content: center;
+  flex-wrap: wrap;
 }
 
 .navigation-controls button {
@@ -158,6 +163,16 @@ header h1 {
 
 .flip-btn {
   background-color: #5c6bc0 !important;
+}
+
+.navigation-controls button.resume-btn {
+  background-color: #f57c00;
+  border-color: #fb8c00;
+  color: #fff;
+}
+
+.navigation-controls button.resume-btn:hover:not(:disabled) {
+  background-color: #ef6c00;
 }
 
 .navigation-controls button:disabled {
@@ -697,6 +712,15 @@ header h1 {
   background-color: #1e1e1e;
   border-radius: 4px;
   padding: 5px;
+}
+
+.games-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.games-list::-webkit-scrollbar-thumb {
+  background: #555;
+  border-radius: 3px;
 }
 
 .game-item {

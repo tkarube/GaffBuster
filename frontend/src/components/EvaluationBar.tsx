@@ -1,7 +1,9 @@
 import { memo } from 'react';
+import type { BoardOrientation } from '../types/chess';
 
 interface EvaluationBarProps {
   evaluation: string | null;
+  boardOrientation: BoardOrientation;
 }
 
 function getEvalPercentage(evaluation: string | null): number {
@@ -18,9 +20,12 @@ function getEvalPercentage(evaluation: string | null): number {
   return Math.max(0, Math.min(100, percent));
 }
 
-export const EvaluationBar = memo(({ evaluation }: EvaluationBarProps) => {
+export const EvaluationBar = memo(({ evaluation, boardOrientation }: EvaluationBarProps) => {
   return (
-    <div className="evaluation-bar" title={`Evaluation: ${evaluation || '0.00'}`}>
+    <div
+      className={`evaluation-bar${boardOrientation === 'black' ? ' flipped' : ''}`}
+      title={`Evaluation: ${evaluation || '0.00'}`}
+    >
       <div
         className="evaluation-bar-fill"
         style={{ height: `${getEvalPercentage(evaluation)}%` }}

@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import type {
+  BoardOrientation,
   CandidateMove,
   GraphPoint,
   MoveQuality,
@@ -221,6 +222,19 @@ export function calculateMaterialAdvantage(fen: string): string {
   const diff = white - black;
   if (diff === 0) return 'Equal';
   return diff > 0 ? `+${diff}` : `${diff}`;
+}
+
+/**
+ * Compute the clamped Y-axis value for the evaluation graph based on board orientation.
+ * White orientation plots White advantage upward (+); Black orientation plots Black advantage upward (+).
+ */
+export function getGraphDisplayEval(
+  evalScore: number,
+  boardOrientation: BoardOrientation
+): number {
+  const clamped = Math.max(-10, Math.min(10, evalScore));
+  if (clamped === 0) return 0;
+  return boardOrientation === 'black' ? -clamped : clamped;
 }
 
 /**

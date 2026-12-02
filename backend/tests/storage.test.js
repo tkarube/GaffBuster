@@ -28,6 +28,22 @@ describe('backend/lib/storage', () => {
         }
     });
 
+    it('falls back to in-place write when parent directory disallows temp files', () => {
+        const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gaffbuster-ro-dir-'));
+        const target = path.join(tmpRoot, 'analyzed_games.json');
+        try {
+            fs.writeFileSync(target, '[]', 'utf8');
+            fs.chmodSync(tmpRoot, 0o555);
+
+            const payload = ['local/123', 'https://www.chess.com/game/live/456'];
+            atomicWriteJson(target, payload);
+            assert.deepEqual(readJsonSafe(target, null), payload);
+        } finally {
+            fs.chmodSync(tmpRoot, 0o755);
+            fs.rmSync(tmpRoot, { recursive: true, force: true });
+        }
+    });
+
     it('loads valid PGNs while skipping corrupted files', () => {
         const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gaffbuster-pgns-'));
         try {

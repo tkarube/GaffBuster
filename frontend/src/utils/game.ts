@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import type {
   AnalyzedGameSummary,
+  ChessComGame,
   GameStatusClass,
   LocalAnalysisCache,
   MoveQuality,
@@ -9,6 +10,40 @@ import type {
 } from '../types/chess';
 
 const LOCAL_CACHE_PREFIX = 'analysis_';
+export const RECENT_GAMES_LIMIT = 10;
+const MAX_ARCHIVES_TO_FETCH = 12;
+
+/**
+ * Collect up to `limit` most recent finished Chess.com games by walking backward
+ * through monthly archives when the latest month does not contain enough games.
+ */
+export async function collectRecentChessComGames(
+  archives: string[],
+  fetchArchive: (url: string) => Promise<ChessComGame[]>,
+  limit = RECENT_GAMES_LIMIT,
+  maxArchives = MAX_ARCHIVES_TO_FETCH
+): Promise<ChessComGame[]> {
+  const collected: ChessComGame[] = [];
+  const seenUrls = new Set<string>();
+  const targetArchives = [...archives].reverse().slice(0, maxArchives);
+
+  for (const archiveUrl of targetArchives) {
+    if (collected.length >= limit) break;
+    const games = await fetchArchive(archiveUrl);
+    const finished = games
+      .filter((g) => Boolean(g.pgn) && Boolean(g.end_time))
+      .sort((a, b) => b.end_time - a.end_time);
+
+    for (const game of finished) {
+      if (game.url && seenUrls.has(game.url)) continue;
+      if (game.url) seenUrls.add(game.url);
+      collected.push(game);
+      if (collected.length >= limit) break;
+    }
+  }
+
+  return collected.sort((a, b) => b.end_time - a.end_time).slice(0, limit);
+}
 
 /**
  * Extract the trailing game ID segment from a game URL.

@@ -7,6 +7,7 @@ import {
   filterCandidates,
   formatEvalScore,
   getEvalColorClass,
+  getGraphDisplayEval,
   parseEvalValue,
   parseStockfishScore,
   postProcessGraphData,
@@ -88,6 +89,17 @@ describe('frontend/src/utils/evaluation', () => {
     const processed = postProcessGraphData(data, fens);
     assert.equal(processed[1].eval, -10);
     assert.equal(processed[1].analyzed, true);
+  });
+
+  it('orients and clamps graph display evaluation based on board orientation', () => {
+    assert.equal(getGraphDisplayEval(2.5, 'white'), 2.5);
+    assert.equal(getGraphDisplayEval(2.5, 'black'), -2.5);
+    assert.equal(getGraphDisplayEval(-3.5, 'white'), -3.5);
+    assert.equal(getGraphDisplayEval(-3.5, 'black'), 3.5);
+    assert.equal(getGraphDisplayEval(15, 'white'), 10);
+    assert.equal(getGraphDisplayEval(15, 'black'), -10);
+    assert.equal(getGraphDisplayEval(-15, 'black'), 10);
+    assert.equal(Object.is(getGraphDisplayEval(0, 'black'), 0), true);
   });
 
   it('calculates material balance and filters secondary candidates', () => {

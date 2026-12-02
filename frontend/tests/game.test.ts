@@ -1,11 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  collectRecentChessComGames,
   extractGameId,
   getGameAnalysisStatus,
   getQualityDisplayInfo,
   playUciMoveOnFen
 } from '../src/utils/game.ts';
+import type { ChessComGame } from '../src/types/chess.ts';
 import { START_FEN } from '../src/utils/evaluation.ts';
 
 describe('frontend/src/utils/game', () => {
@@ -61,5 +63,69 @@ describe('frontend/src/utils/game', () => {
 
     assert.equal(playUciMoveOnFen(START_FEN, 'e2e5'), null);
     assert.equal(playUciMoveOnFen(START_FEN, 'bad'), null);
+  });
+
+  it('collects recent games across previous monthly archives when latest month has fewer than limit', async () => {
+    const makeGame = (id: number, endTime: number, pgn = '1. e4 e5'): ChessComGame => ({
+      url: `https://www.chess.com/game/live/${id}`,
+      pgn,
+      end_time: endTime,
+      white: { username: 'mebukichi' },
+      black: { username: 'opponent' }
+    });
+
+    const archivesByUrl: Record<string, ChessComGame[]> = {
+      'https://api.chess.com/pub/player/u/games/2026/09': [makeGame(1, 100), makeGame(2, 200)],
+      'https://api.chess.com/pub/player/u/games/2026/10': [
+        makeGame(3, 300),
+        makeGame(4, 400),
+        makeGame(5, 500, '') // unfinished / missing PGN
+      ],
+      'https://api.chess.com/pub/player/u/games/2026/11': [makeGame(6, 600)]
+    };
+
+    const fetched: string[] = [];
+    const games = await collectRecentChessComGames(
+      Object.keys(archivesByUrl),
+      async (url) => {
+        fetched.push(url);
+        return archivesByUrl[url] || [];
+      },
+      4
+    );
+
+    assert.deepEqual(
+      games.map((g) => extractGameId(g.url)),
+      ['6', '4', '3', '2']
+    );
+    assert.equal(fetched.length, 3);
+  });
+
+  it('stops fetching older archives once enough recent games are found', async () => {
+    const makeGame = (id: number, endTime: number): ChessComGame => ({
+      url: `https://www.chess.com/game/live/${id}`,
+      pgn: '1. e4 e5',
+      end_time: endTime,
+      white: { username: 'mebukichi' },
+      black: { username: 'opponent' }
+    });
+
+    const fetched: string[] = [];
+    const games = await collectRecentChessComGames(
+      ['2026/10', '2026/11'],
+      async (url) => {
+        fetched.push(url);
+        return url === '2026/11'
+          ? [makeGame(1, 100), makeGame(2, 200), makeGame(3, 300)]
+          : [makeGame(0, 50)];
+      },
+      2
+    );
+
+    assert.deepEqual(fetched, ['2026/11']);
+    assert.deepEqual(
+      games.map((g) => extractGameId(g.url)),
+      ['3', '2']
+    );
   });
 });

@@ -54,6 +54,7 @@ export interface OriginalGameSnapshot {
   allFens: string[];
   moveHistory: string[];
   lastMoveSquares: Array<LastMoveSquare | null>;
+  pgnResult: string | null;
 }
 
 export interface AnalyzedGameSummary {
