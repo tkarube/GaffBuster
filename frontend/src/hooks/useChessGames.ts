@@ -24,6 +24,7 @@ export function useChessGames() {
 
   const [localGames, setLocalGames] = useState<LocalGame[]>([]);
   const [loadingLocal, setLoadingLocal] = useState(false);
+  const [initialFetchDone, setInitialFetchDone] = useState(false);
 
   const [analyzedGames, setAnalyzedGames] = useState<AnalyzedGameSummary[]>([]);
   const [localCacheMap, setLocalCacheMap] = useState<Record<string, LocalAnalysisCache | null>>(
@@ -106,22 +107,37 @@ export function useChessGames() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/config')
-      .then((res) => res.json())
-      .then((data: Partial<AppConfig>) => {
+    let active = true;
+
+    const loadInitial = async () => {
+      try {
+        const res = await fetch('/api/config');
+        const data = (await res.json()) as Partial<AppConfig>;
+        if (!active) return;
+
         if (data.scanDepth) setScanDepth(data.scanDepth);
         if (data.analysisDepth) setAnalysisDepth(data.analysisDepth);
         if (data.timezone) setTimezone(data.timezone);
+
+        const tasks: Array<Promise<unknown>> = [fetchLocalGames()];
         if (data.chessComUsername) {
           setChessComUsername(data.chessComUsername);
-          void fetchGames(data.chessComUsername);
+          tasks.push(fetchGames(data.chessComUsername));
         }
-        void fetchLocalGames();
-      })
-      .catch((err) => {
+        await Promise.allSettled(tasks);
+      } catch (err) {
         console.error('Failed to fetch config', err);
-        void fetchLocalGames();
-      });
+        await fetchLocalGames();
+      } finally {
+        if (active) setInitialFetchDone(true);
+      }
+    };
+
+    void loadInitial();
+
+    return () => {
+      active = false;
+    };
     // Only run once on initial mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -147,6 +163,7 @@ export function useChessGames() {
     loadingGames,
     localGames,
     loadingLocal,
+    initialFetchDone,
     analyzedGames,
     localCacheMap,
     confirmClear,

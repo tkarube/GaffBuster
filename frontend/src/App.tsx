@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './App.css';
 
 import { getEvalColorClass } from './utils/evaluation';
@@ -25,6 +25,7 @@ function App() {
     loadingGames,
     localGames,
     loadingLocal,
+    initialFetchDone,
     analyzedGames,
     localCacheMap,
     confirmClear,
@@ -75,6 +76,27 @@ function App() {
     analysisDepth,
     onLocalCacheChanged: refreshLocalCacheEntry
   });
+
+  const hasAutoOpenedRef = useRef(false);
+
+  useEffect(() => {
+    if (!initialFetchDone || hasAutoOpenedRef.current) return;
+    hasAutoOpenedRef.current = true;
+
+    if (selectedGameId !== null || moveHistory.length > 0) return;
+
+    const latestPgn = chessComGames[0]?.pgn || localGames[0]?.pgn;
+    if (latestPgn) {
+      processPgn(latestPgn);
+    }
+  }, [
+    initialFetchDone,
+    chessComGames,
+    localGames,
+    selectedGameId,
+    moveHistory.length,
+    processPgn
+  ]);
 
   const handleGraphHover = useCallback((idx: number | null, evalStr: string | null) => {
     setGraphHoverIdx(idx);
