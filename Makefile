@@ -15,6 +15,8 @@ help:
 
 setup:
 	@echo "Setting up configuration files..."
+	@if [ -d backend/config.json ]; then rmdir backend/config.json; fi
+	@if [ -d backend/users.json ]; then rmdir backend/users.json; fi
 	@if [ ! -f backend/config.json ]; then cp backend/config.json.example backend/config.json; fi
 	@if [ ! -f backend/users.json ]; then cp backend/users.json.example backend/users.json; fi
 	@echo "Installing dependencies..."
@@ -30,6 +32,10 @@ build:
 	docker compose build
 
 up:
+	@if [ ! -f backend/config.json ] || [ ! -f backend/users.json ] || [ ! -f certs/key.pem ] || [ ! -f certs/cert.pem ]; then \
+		echo "Error: Missing configuration or SSL certificates. Run 'make setup' first."; \
+		exit 1; \
+	fi
 	@mkdir -p backend/results backend/pgns
 	docker compose up -d
 

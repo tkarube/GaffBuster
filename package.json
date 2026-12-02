@@ -5,7 +5,7 @@
   "scripts": {
     "start": "concurrently \"cd backend && node index.js\" \"cd frontend && npm run dev\"",
     "install-all": "npm install && cd backend && npm install && cd ../frontend && npm install",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "cd backend && npm test && cd ../frontend && npm test"
   },
   "keywords": [],
   "author": "",

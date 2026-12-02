@@ -1,7 +1,9 @@
 const bcrypt = require('bcryptjs');
-const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+
+const { hashUsername } = require('./lib/auth');
+const { atomicWriteJson } = require('./lib/storage');
 
 const usersPath = path.join(__dirname, 'users.json');
 
@@ -13,17 +15,12 @@ if (!fs.existsSync(usersPath)) {
 const users = JSON.parse(fs.readFileSync(usersPath, 'utf8'));
 const saltRounds = 10;
 
-function hashUsername(name) {
-    return crypto.createHash('sha256').update(name).digest('hex');
-}
-
 async function hashAll() {
     const newUsers = {};
     let count = 0;
 
     for (const [key, value] of Object.entries(users)) {
-        // If the key is already a 64-char hex string (SHA-256) AND the value is a bcrypt hash
-        // then we assume it's already processed.
+        // Assume already processed when key is a 64-char SHA-256 hex string and value is a bcrypt hash
         const isKeyHashed = /^[a-f0-9]{64}$/.test(key);
         const isValueHashed = value.startsWith('$2b$') || value.startsWith('$2a$');
 
@@ -39,14 +36,14 @@ async function hashAll() {
         newUsers[userHash] = passHash;
         count++;
     }
-    
-    fs.writeFileSync(usersPath, JSON.stringify(newUsers, null, 2));
+
+    atomicWriteJson(usersPath, newUsers);
     console.log(`\nSuccess! ${count} new user(s) secured in users.json.`);
     console.log('Usernames are now SHA-256 hashes and passwords are bcrypt hashes.');
     console.log('IMPORTANT: Restart containers with "make restart" to apply changes.');
 }
 
-hashAll().catch(err => {
+hashAll().catch((err) => {
     console.error('Error during hashing:', err);
     process.exit(1);
 });

@@ -19,8 +19,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 
-# Copy the analysis bot code and common files
+# Copy the analysis bot code and shared modules
 COPY analysis-bot.js .
+COPY lib ./lib
 COPY config.json.example .
 
 # Ensure analyzed_games.json exists (as a placeholder, will be mounted)
