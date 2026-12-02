@@ -221,24 +221,18 @@ export function useGameState({
       const targetIndex = Number(index);
       if (Number.isNaN(targetIndex)) return;
 
-      // Returning to or before the branch origin restores the main game line
-      if (branchingPoint !== null && targetIndex <= branchingPoint && originalGameRef.current) {
-        restoreOriginalGame(targetIndex);
-        return;
-      }
-
       if (targetIndex >= 0 && targetIndex < allFens.length) {
         setCurrentIndex(targetIndex);
         setFen(allFens[targetIndex]);
       }
     },
-    [allFens, branchingPoint, restoreOriginalGame]
+    [allFens]
   );
 
   const resumeGame = useCallback(() => {
     if (branchingPoint === null || !originalGameRef.current) return;
-    restoreOriginalGame(branchingPoint);
-  }, [branchingPoint, restoreOriginalGame]);
+    restoreOriginalGame(Math.min(currentIndex, branchingPoint));
+  }, [branchingPoint, currentIndex, restoreOriginalGame]);
 
   // Keyboard arrow navigation
   useEffect(() => {
@@ -275,7 +269,9 @@ export function useGameState({
       setCurrentIndex(newIndex);
       setFen(moved.fen);
       setPgnResult('*');
-      if (branchingPoint === null) setBranchingPoint(currentIndex);
+      if (branchingPoint === null || currentIndex < branchingPoint) {
+        setBranchingPoint(currentIndex);
+      }
 
       const newPoint: GraphPoint = {
         move: newIndex,
