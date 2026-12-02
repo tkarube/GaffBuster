@@ -2,17 +2,20 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   START_FEN,
-  applyLiveEvalToGraph,
   calculateMaterialAdvantage,
   classifyMoveQuality,
+  computeMoveStats,
   filterCandidates,
   formatEvalScore,
   getEvalColorClass,
   getGraphDisplayEval,
   parseEvalValue,
+  parseStockfishDepth,
   parseStockfishScore,
   postProcessGraphData,
-  recalculateQualitiesAndStats
+  recalculateQualitiesAndStats,
+  resolveSavedEntryDepth,
+  updateGraphPointIfDeeper
 } from '../src/utils/evaluation.ts';
 import type { GraphPoint } from '../src/types/chess.ts';
 
@@ -103,24 +106,56 @@ describe('frontend/src/utils/evaluation', () => {
     assert.equal(Object.is(getGraphDisplayEval(0, 'black'), 0), true);
   });
 
-  it('overlays live evaluation onto the active graph point without mutating original data', () => {
+  it('parses search depth without matching seldepth', () => {
+    assert.equal(parseStockfishDepth('info depth 36 seldepth 59 multipv 1 score cp 198'), 36);
+    assert.equal(parseStockfishDepth('info seldepth 59 score cp 198'), null);
+  });
+
+  it('resolves saved entry depth for explicit, legacy bot, and legacy scan entries', () => {
+    assert.equal(resolveSavedEntryDepth({ move: 1, eval: 0.5, depth: 26 }, 30), 26);
+    assert.equal(
+      resolveSavedEntryDepth({ move: 1, eval: 0.5, fen: START_FEN }, 30),
+      30
+    );
+    assert.equal(resolveSavedEntryDepth({ move: 16, eval: 6.38, quality: 'blunder' }, 30), 0);
+  });
+
+  it('updates graph points only when incoming depth is strictly deeper and refreshes qualities', () => {
     const base: GraphPoint[] = [
-      { move: 0, eval: 0, quality: 'normal', analyzed: true },
-      { move: 1, eval: 0.25, quality: 'best', analyzed: true },
-      { move: 2, eval: 0, quality: 'normal', analyzed: false }
+      { move: 0, eval: 0, depth: 0, quality: 'normal', analyzed: true },
+      { move: 1, eval: 0.25, depth: 22, quality: 'best', analyzed: true },
+      { move: 2, eval: 0.3, depth: 22, quality: 'best', analyzed: true }
     ];
 
-    assert.equal(applyLiveEvalToGraph(base, 1, null), base);
-    assert.equal(applyLiveEvalToGraph(base, 1, 0.25), base);
-    assert.equal(applyLiveEvalToGraph(base, 5, 1.5), base);
+    // Shallower or equal depth is ignored
+    assert.equal(updateGraphPointIfDeeper(base, 1, -2.0, 15), null);
+    assert.equal(updateGraphPointIfDeeper(base, 1, -2.0, 22), null);
+    // Move 0 and invalid depth are ignored
+    assert.equal(updateGraphPointIfDeeper(base, 0, 1.0, 30), null);
+    assert.equal(updateGraphPointIfDeeper(base, 1, 1.0, 0), null);
 
-    const updated = applyLiveEvalToGraph(base, 2, -1.75);
-    assert.notEqual(updated, base);
-    assert.equal(base[2].eval, 0);
-    assert.equal(base[2].analyzed, false);
-    assert.equal(updated[2].eval, -1.75);
-    assert.equal(updated[2].analyzed, true);
-    assert.equal(updated[1].eval, 0.25);
+    // Strictly deeper evaluation updates move 1 and recalculates move 2's quality
+    const updated = updateGraphPointIfDeeper(base, 1, 3.5, 34);
+    assert.ok(updated);
+    assert.equal(updated[1].eval, 3.5);
+    assert.equal(updated[1].depth, 34);
+    assert.equal(updated[1].quality, 'brilliant');
+    assert.equal(updated[2].quality, 'great'); // Black improved from -3.5 to -0.3 (|prevEval| >= 2.0 -> great)
+
+    // Unanalyzed point accepts depth 1 immediately
+    const unanalyzed: GraphPoint[] = [
+      { move: 0, eval: 0, analyzed: true },
+      { move: 1, eval: 0, analyzed: false }
+    ];
+    const firstPass = updateGraphPointIfDeeper(unanalyzed, 1, -1.2, 1);
+    assert.ok(firstPass);
+    assert.equal(firstPass[1].eval, -1.2);
+    assert.equal(firstPass[1].depth, 1);
+    assert.equal(firstPass[1].analyzed, true);
+
+    const stats = computeMoveStats(updated, 'w');
+    assert.equal(stats.userStats.brilliant, 1);
+    assert.equal(stats.opponentStats.great, 1);
   });
 
   it('calculates material balance and filters secondary candidates', () => {

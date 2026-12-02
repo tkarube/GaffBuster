@@ -65,13 +65,39 @@ function createApiRouter({ config, resultsDir, pgnsDir }) {
                 };
             }
 
-            // Merge new evaluations while preserving non-placeholder existing entries
+            // Merge evaluations per move, preferring entries with a deeper search depth
+            const existingFallbackDepth = existing ? existing.analysisDepth || 0 : 0;
             const evMap = new Map();
             data.evaluations.forEach((entry) => evMap.set(entry.move, entry));
             evaluations.forEach((entry) => {
                 const existingEntry = evMap.get(entry.move);
-                if (!existingEntry || existingEntry.quality === 'normal') {
-                    evMap.set(entry.move, entry);
+                if (!existingEntry) {
+                    evMap.set(entry.move, {
+                        ...entry,
+                        depth: typeof entry.depth === 'number' ? entry.depth : currentDepth
+                    });
+                    return;
+                }
+
+                const existingMoveDepth =
+                    typeof existingEntry.depth === 'number'
+                        ? existingEntry.depth
+                        : existingEntry.fen
+                          ? existingFallbackDepth
+                          : 0;
+                const incomingMoveDepth =
+                    typeof entry.depth === 'number' ? entry.depth : currentDepth;
+
+                if (
+                    incomingMoveDepth > existingMoveDepth ||
+                    (incomingMoveDepth === existingMoveDepth &&
+                        (!existingEntry.quality || existingEntry.quality === 'normal'))
+                ) {
+                    evMap.set(entry.move, {
+                        ...existingEntry,
+                        ...entry,
+                        depth: Math.max(existingMoveDepth, incomingMoveDepth)
+                    });
                 }
             });
             data.evaluations = Array.from(evMap.values()).sort((a, b) => a.move - b.move);

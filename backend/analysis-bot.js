@@ -196,7 +196,7 @@ class WorkerPool {
                 }
 
                 const whitePovScore = toWhitePovScore(evalValue, task.fen);
-                results.push({ move: task.moveIndex, fen: task.fen, eval: whitePovScore });
+                results.push({ move: task.moveIndex, fen: task.fen, eval: whitePovScore, depth: task.depth });
                 completed++;
                 onProgress(completed, tasks.length, worker.lastNps, results);
             }
@@ -255,30 +255,48 @@ async function analyzeGame(game, config) {
         existingDepth = existing.analysisDepth || 0;
     }
 
-    if (evaluations.length >= fens.length && existingDepth >= depth) {
+    // Preserve any per-move evaluations that already meet or exceed target depth
+    const preservedEvaluations = evaluations.filter((entry) => {
+        const entryDepth =
+            typeof entry.depth === 'number'
+                ? entry.depth
+                : entry.fen
+                  ? existingDepth
+                  : 0;
+        return entryDepth >= depth;
+    });
+    const coveredMoves = new Set(preservedEvaluations.map((entry) => entry.move));
+
+    if (coveredMoves.size >= fens.length && existingDepth >= depth) {
         log(`[Bot] Already analyzed at depth ${existingDepth}: ${game.url}`);
         return true;
     }
 
-    if (existingDepth < depth) {
-        log(`[Bot] Starting/Resuming analysis: ${game.url} (Target Depth ${depth}, Current Depth ${existingDepth})`);
-        if (evaluations.length >= fens.length) {
-            evaluations = [];
+    const tasks = [];
+    for (let i = 0; i < fens.length; i++) {
+        if (!coveredMoves.has(i)) {
+            tasks.push({ moveIndex: i, fen: fens[i], depth });
         }
+    }
+
+    evaluations = preservedEvaluations;
+
+    if (existingDepth < depth) {
+        log(`[Bot] Starting/Resuming analysis: ${game.url} (Target Depth ${depth}, Current Depth ${existingDepth}, Remaining ${tasks.length} positions)`);
     } else {
-        log(`[Bot] Continuing analysis: ${game.url} (Depth ${depth}, Remaining ${fens.length - evaluations.length} positions)`);
+        log(`[Bot] Continuing analysis: ${game.url} (Depth ${depth}, Remaining ${tasks.length} positions)`);
     }
 
     const pool = new WorkerPool(config);
     try {
-        await pool.init();
-
-        const tasks = [];
-        for (let i = evaluations.length; i < fens.length; i++) {
-            tasks.push({ moveIndex: i, fen: fens[i], depth });
+        if (tasks.length > 0) {
+            await pool.init();
         }
 
-        const newResults = await pool.analyze(tasks, (done, total, nps, currentBatch) => {
+        const newResults =
+            tasks.length === 0
+                ? []
+                : await pool.analyze(tasks, (done, total, nps, currentBatch) => {
             const latestDepth = pool.workers.map((w) => w.lastDepth).filter((d) => d > 0);
             const avgDepth =
                 latestDepth.length > 0
@@ -296,7 +314,7 @@ async function analyzeGame(game, config) {
                 white: whiteName,
                 black: blackName,
                 endTime,
-                analysisDepth: depth,
+                analysisDepth: combinedEvals.length >= fens.length ? depth : existingDepth,
                 evaluations: combinedEvals
             };
             try {

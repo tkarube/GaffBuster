@@ -9,20 +9,22 @@ import type {
   MoveStats,
   OriginalGameSnapshot,
   PlayerColor,
-  PlayersInfo
+  PlayersInfo,
+  SavedEvaluation
 } from '../types/chess';
 import {
   START_FEN,
-  applyLiveEvalToGraph,
   calculateMaterialAdvantage,
-  classifyMoveQuality,
+  computeMoveStats,
   createEmptyStats,
   filterCandidates,
   formatEvalScore,
   incrementMoveStats,
   parseEvalValue,
   postProcessGraphData,
-  recalculateQualitiesAndStats
+  recalculateQualitiesAndStats,
+  resolveSavedEntryDepth,
+  updateGraphPointIfDeeper
 } from '../utils/evaluation';
 import {
   extractGameId,
@@ -30,7 +32,8 @@ import {
   getQualityDisplayInfo,
   playUciMoveOnFen,
   readLocalAnalysis,
-  removeLocalAnalysis
+  removeLocalAnalysis,
+  writeLocalAnalysis
 } from '../utils/game';
 import { useAnalysisSocket } from './useAnalysisSocket';
 
@@ -79,6 +82,57 @@ export function useGameState({
   const opponentStatsRef = useRef<MoveStats>(createEmptyStats());
   const currentGameIdRef = useRef<string | null>(null);
   const lastPgnRef = useRef<string>('');
+  const pendingSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSavePayloadRef = useRef<{
+    gameId: string;
+    evaluations: SavedEvaluation[];
+    pgn: string;
+    white: string;
+    black: string;
+    analysisDepth: number;
+  } | null>(null);
+
+  const flushPendingServerSave = useCallback(() => {
+    if (pendingSaveTimerRef.current) {
+      clearTimeout(pendingSaveTimerRef.current);
+      pendingSaveTimerRef.current = null;
+    }
+    const payload = pendingSavePayloadRef.current;
+    if (!payload) return;
+    pendingSavePayloadRef.current = null;
+
+    fetch('/api/save-analysis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).catch((err) => console.error('Failed to save deeper analysis to server', err));
+  }, []);
+
+  const scheduleServerSave = useCallback(
+    (payload: {
+      gameId: string;
+      evaluations: SavedEvaluation[];
+      pgn: string;
+      white: string;
+      black: string;
+      analysisDepth: number;
+    }) => {
+      pendingSavePayloadRef.current = payload;
+      if (pendingSaveTimerRef.current) {
+        clearTimeout(pendingSaveTimerRef.current);
+      }
+      pendingSaveTimerRef.current = setTimeout(() => {
+        flushPendingServerSave();
+      }, 1500);
+    },
+    [flushPendingServerSave]
+  );
+
+  useEffect(() => {
+    return () => {
+      flushPendingServerSave();
+    };
+  }, [flushPendingServerSave]);
 
   const handleStatsUpdate = useCallback((uStats: MoveStats, oStats: MoveStats) => {
     setStats(uStats);
@@ -99,6 +153,7 @@ export function useGameState({
     isScanning,
     scanQueueLength,
     startMainAnalysis,
+    upgradeMainEngine,
     stopScan,
     resetForNewGame,
     enqueueScanTasks
@@ -252,7 +307,9 @@ export function useGameState({
   }, []);
 
   const resetBoard = useCallback(() => {
+    flushPendingServerSave();
     stopScan();
+    currentGameIdRef.current = null;
     setAllFens([START_FEN]);
     allFensRef.current = [START_FEN];
     setMoveHistory([]);
@@ -278,11 +335,12 @@ export function useGameState({
     setOpponentStats(emptyOpp);
 
     enqueueScanTasks([{ fen: START_FEN, index: 0 }], true);
-  }, [enqueueScanTasks, stopScan]);
+  }, [enqueueScanTasks, flushPendingServerSave, stopScan]);
 
   const processPgn = useCallback(
     (pgnString: string) => {
       if (!pgnString) return;
+      flushPendingServerSave();
       try {
         const tempGame = new Chess();
         tempGame.loadPgn(pgnString.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim());
@@ -359,6 +417,7 @@ export function useGameState({
           const loadedData = [...graphDataRef.current];
           const localUserStats = createEmptyStats();
           const localOppStats = createEmptyStats();
+          const localDefaultDepth = cached.analysisDepth || scanDepth;
 
           cached.evaluations.forEach((entry) => {
             if (loadedData[entry.move]) {
@@ -366,6 +425,7 @@ export function useGameState({
               loadedData[entry.move] = {
                 ...loadedData[entry.move],
                 eval: parseEvalValue(entry.eval),
+                depth: resolveSavedEntryDepth(entry, localDefaultDepth),
                 quality,
                 analyzed: true
               };
@@ -432,19 +492,31 @@ export function useGameState({
                   (ev) => typeof ev.eval === 'number' && Math.abs(ev.eval) >= 150
                 );
 
+              const backendDefaultDepth = data.analysisDepth || analysisDepth;
+              let localHadDeeper = false;
+
               data.evaluations.forEach((entry) => {
                 if (mergedData[entry.move]) {
                   let evalVal = parseEvalValue(entry.eval);
                   if (isLegacy && Math.abs(evalVal) > 0.001 && typeof entry.eval !== 'string') {
                     evalVal = evalVal / 100;
                   }
-                  const quality = entry.quality || 'normal';
-                  mergedData[entry.move] = {
-                    ...mergedData[entry.move],
-                    eval: evalVal,
-                    quality,
-                    analyzed: true
-                  };
+                  const incomingDepth = resolveSavedEntryDepth(entry, backendDefaultDepth);
+                  const existingPoint = mergedData[entry.move];
+                  const existingDepth = existingPoint.analyzed ? (existingPoint.depth ?? 0) : 0;
+
+                  if (!existingPoint.analyzed || incomingDepth >= existingDepth) {
+                    const quality = entry.quality || 'normal';
+                    mergedData[entry.move] = {
+                      ...existingPoint,
+                      eval: evalVal,
+                      depth: incomingDepth,
+                      quality,
+                      analyzed: true
+                    };
+                  } else {
+                    localHadDeeper = true;
+                  }
                   savedIndices.add(entry.move);
                 }
               });
@@ -466,8 +538,28 @@ export function useGameState({
 
               const hasMissing = scheduleMissingScans();
               if (!hasMissing) {
+                upgradeMainEngine();
+              }
+              if (!hasMissing && !localHadDeeper) {
                 removeLocalAnalysis(gameId);
                 onLocalCacheChanged(gameId);
+              } else if (localHadDeeper) {
+                const mergedEvalData = finalizedPoints
+                  .filter((d) => d.analyzed)
+                  .map((d) => ({
+                    move: d.move,
+                    eval: d.eval,
+                    ...(typeof d.depth === 'number' ? { depth: d.depth } : {}),
+                    quality: d.quality
+                  }));
+                scheduleServerSave({
+                  gameId,
+                  evaluations: mergedEvalData,
+                  pgn: pgnString,
+                  white: headers.White || 'White',
+                  black: headers.Black || 'Black',
+                  analysisDepth: backendDefaultDepth
+                });
               }
               startMainAnalysis();
             })
@@ -482,6 +574,7 @@ export function useGameState({
           const hasMissing = scheduleMissingScans();
           if (!hasMissing) {
             setIsPreAnalyzed(scanDepth);
+            upgradeMainEngine();
           }
         }
       } catch (err) {
@@ -492,51 +585,96 @@ export function useGameState({
       analysisDepth,
       chessComUsername,
       enqueueScanTasks,
+      flushPendingServerSave,
       onLocalCacheChanged,
       resetForNewGame,
       scanDepth,
-      startMainAnalysis
+      scheduleServerSave,
+      startMainAnalysis,
+      upgradeMainEngine
     ]
   );
 
-  // Reflect real-time evaluation directly into Research Mode branch points so prior branch moves retain their eval
+  // Persist deeper real-time evaluations into the graph (both main line and Research Mode)
   useEffect(() => {
-    if (
-      !liveEval ||
-      liveEval.fen !== fen ||
-      branchingPoint === null ||
-      currentIndex <= branchingPoint
-    ) {
+    if (!liveEval || liveEval.fen !== fen || liveEval.depth <= 0) {
       return;
     }
 
-    const currentPoint = graphDataRef.current[currentIndex];
-    if (!currentPoint) return;
-    if (currentPoint.analyzed && Math.abs(currentPoint.eval - liveEval.score) < 0.001) return;
+    const updated = updateGraphPointIfDeeper(
+      graphDataRef.current,
+      currentIndex,
+      liveEval.score,
+      liveEval.depth
+    );
+    if (!updated) return;
 
-    const prevEval =
-      currentIndex > 0 && graphDataRef.current[currentIndex - 1]
-        ? graphDataRef.current[currentIndex - 1].eval
-        : 0;
-    const quality = classifyMoveQuality(liveEval.score, prevEval, currentIndex);
-
-    const updated = [...graphDataRef.current];
-    updated[currentIndex] = {
-      ...currentPoint,
-      eval: liveEval.score,
-      quality,
-      analyzed: true
-    };
     graphDataRef.current = updated;
     setGraphData(updated);
-  }, [liveEval, fen, branchingPoint, currentIndex]);
 
-  const activeLiveScore = liveEval && liveEval.fen === fen ? liveEval.score : null;
+    const isMainLine = branchingPoint === null || currentIndex <= branchingPoint;
+    if (!isMainLine) return;
 
-  const chartData = useMemo(() => {
-    const base = graphData.map((d) => ({ ...d, analyzed: d.analyzed ?? true }));
-    return applyLiveEvalToGraph(base, currentIndex, activeLiveScore);
-  }, [graphData, currentIndex, activeLiveScore]);
+    const updatedMain = updateGraphPointIfDeeper(
+      originalGraphDataRef.current,
+      currentIndex,
+      liveEval.score,
+      liveEval.depth
+    );
+    if (updatedMain) {
+      originalGraphDataRef.current = updatedMain;
+    }
+
+    const { userStats: nextUserStats, opponentStats: nextOppStats } = computeMoveStats(
+      updated,
+      userColor
+    );
+    statsRef.current = nextUserStats;
+    opponentStatsRef.current = nextOppStats;
+    setStats(nextUserStats);
+    setOpponentStats(nextOppStats);
+
+    const gameId = currentGameIdRef.current;
+    if (!gameId) return;
+
+    const evalData: SavedEvaluation[] = (updatedMain || updated)
+      .filter((d) => d.analyzed)
+      .map((d) => ({
+        move: d.move,
+        eval: d.eval,
+        ...(typeof d.depth === 'number' ? { depth: d.depth } : {}),
+        quality: d.quality
+      }));
+
+    const baseGameDepth = typeof isPreAnalyzed === 'number' ? isPreAnalyzed : scanDepth;
+    writeLocalAnalysis(gameId, evalData, undefined, baseGameDepth);
+    onLocalCacheChanged(gameId);
+
+    scheduleServerSave({
+      gameId,
+      evaluations: evalData,
+      pgn: lastPgnRef.current,
+      white: players.white,
+      black: players.black,
+      analysisDepth: baseGameDepth
+    });
+  }, [
+    liveEval,
+    fen,
+    currentIndex,
+    branchingPoint,
+    userColor,
+    isPreAnalyzed,
+    scanDepth,
+    players,
+    onLocalCacheChanged,
+    scheduleServerSave
+  ]);
+
+  const chartData = useMemo(
+    () => graphData.map((d) => ({ ...d, analyzed: d.analyzed ?? true })),
+    [graphData]
+  );
 
   const currentMoveQuality = graphData[currentIndex]?.quality;
   const qualityInfo = useMemo(

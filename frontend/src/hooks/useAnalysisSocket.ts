@@ -3,6 +3,7 @@ import type {
   CandidateMove,
   EngineWsMessage,
   GraphPoint,
+  LiveEvaluation,
   MoveQuality,
   MoveStats,
   PlayerColor,
@@ -14,6 +15,7 @@ import {
   START_FEN,
   classifyMoveQuality,
   incrementMoveStats,
+  parseStockfishDepth,
   parseStockfishScore,
   postProcessGraphData
 } from '../utils/evaluation';
@@ -64,9 +66,7 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
 
   const [wsStatus, setWsStatus] = useState<WsStatus>('connecting');
   const [evaluation, setEvaluation] = useState<string | null>(null);
-  const [liveEval, setLiveEval] = useState<{ fen: string; score: number; label: string } | null>(
-    null
-  );
+  const [liveEval, setLiveEval] = useState<LiveEvaluation | null>(null);
   const [candidates, setCandidates] = useState<CandidateMove[]>([]);
   const [elapsedTime, setElapsedTime] = useState('0.0s');
   const [isScanning, setIsScanning] = useState<number | false>(false);
@@ -79,11 +79,14 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
   const scanTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const evalRef = useRef<string | null>(null);
-  const liveEvalRef = useRef<{ fen: string; score: number; label: string } | null>(null);
+  const liveEvalRef = useRef<LiveEvaluation | null>(null);
   const candidatesRef = useRef<CandidateMove[]>([]);
-  const currentScanEvalRef = useRef<{ score: number; label: string; quality: MoveQuality } | null>(
-    null
-  );
+  const currentScanEvalRef = useRef<{
+    score: number;
+    label: string;
+    quality: MoveQuality;
+    depth: number;
+  } | null>(null);
   const lastAnalyzedFenRef = useRef<string | null>(null);
   const mainAnalysisTurnRef = useRef<PlayerColor | null>(null);
   const analysisStartTimeRef = useRef<number | null>(null);
@@ -142,7 +145,13 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
   }, []);
 
   const persistScanResult = useCallback(
-    (idx: number, score: number, quality: MoveQuality, shouldCountStats: boolean) => {
+    (
+      idx: number,
+      score: number,
+      quality: MoveQuality,
+      shouldCountStats: boolean,
+      scanEvalDepth?: number
+    ) => {
       const {
         userColor: latestUserColor,
         branchingPoint: latestBranchingPoint,
@@ -153,6 +162,17 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
       } = latestRef.current;
 
       const isResearchMove = latestBranchingPoint !== null && idx > latestBranchingPoint;
+      const gameId = currentGameIdRef.current;
+      if (!allFensRef.current[idx] || (!gameId && !isResearchMove)) return;
+
+      const effectiveDepth = scanEvalDepth ?? latestScanDepth;
+      const existingPoint = graphDataRef.current[idx];
+      const existingDepth = existingPoint?.analyzed ? (existingPoint.depth ?? 0) : 0;
+
+      // Never overwrite a deeper evaluation already computed for this move
+      if (existingPoint?.analyzed && existingDepth >= effectiveDepth) {
+        return;
+      }
 
       if (shouldCountStats && idx > 0 && !isResearchMove) {
         const playerMoved: PlayerColor = idx % 2 !== 0 ? 'w' : 'b';
@@ -161,14 +181,11 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
         dirtyRef.current.stats = true;
       }
 
-      const gameId = currentGameIdRef.current;
-      if (!allFensRef.current[idx] || (!gameId && !isResearchMove)) return;
-
       const newData = [...graphDataRef.current];
       while (newData.length <= idx) {
         newData.push({ move: newData.length, eval: 0, quality: 'normal' });
       }
-      newData[idx] = { move: idx, eval: score, quality, analyzed: true };
+      newData[idx] = { move: idx, eval: score, depth: effectiveDepth, quality, analyzed: true };
 
       const processedData = postProcessGraphData(newData, allFensRef.current);
       graphDataRef.current = processedData;
@@ -176,7 +193,13 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
       if (!isResearchMove) {
         const mainData = [...originalGraphDataRef.current];
         if (mainData[idx]) {
-          mainData[idx] = { ...mainData[idx], eval: score, quality, analyzed: true };
+          mainData[idx] = {
+            ...mainData[idx],
+            eval: score,
+            depth: effectiveDepth,
+            quality,
+            analyzed: true
+          };
           originalGraphDataRef.current = postProcessGraphData(mainData, allFensRef.current);
         }
       }
@@ -188,7 +211,12 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
 
       const evalData = processedData
         .filter((d) => d.analyzed)
-        .map((d) => ({ move: d.move, eval: d.eval, quality: d.quality }));
+        .map((d) => ({
+          move: d.move,
+          eval: d.eval,
+          ...(typeof d.depth === 'number' ? { depth: d.depth } : {}),
+          quality: d.quality
+        }));
 
       writeLocalAnalysis(gameId, evalData);
       notifyCache(gameId);
@@ -215,7 +243,7 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
     if (socketRef.current?.readyState !== WebSocket.OPEN || !fenRef.current) return;
 
     if (fenRef.current === START_FEN) {
-      const startEval = { fen: START_FEN, score: 0, label: '0.00' };
+      const startEval: LiveEvaluation = { fen: START_FEN, score: 0, label: '0.00', depth: 0 };
       evalRef.current = '0.00';
       liveEvalRef.current = startEval;
       candidatesRef.current = [];
@@ -287,7 +315,8 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
         next.index,
         captured ? captured.score : 0,
         captured ? captured.quality : 'normal',
-        false
+        false,
+        captured ? captured.depth : undefined
       );
 
       isScanningRef.current = false;
@@ -400,7 +429,8 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
                 idx,
                 captured ? captured.score : 0,
                 captured ? captured.quality : 'normal',
-                true
+                true,
+                captured ? captured.depth : latestRef.current.scanDepth
               );
             }
 
@@ -445,10 +475,12 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
                     ? graphDataRef.current[lastIdx - 1].eval
                     : 0;
                 const quality = classifyMoveQuality(parsed.score, prevEval, lastIdx);
+                const depth = parseStockfishDepth(message.data) ?? latestRef.current.scanDepth;
                 currentScanEvalRef.current = {
                   score: parsed.score,
                   label: parsed.label,
-                  quality
+                  quality,
+                  depth
                 };
               }
             }
@@ -477,11 +509,13 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
             dirtyRef.current.candidates = true;
 
             if (rank === 1) {
+              const depth = parseStockfishDepth(line) ?? 0;
               evalRef.current = parsed.label;
               liveEvalRef.current = {
                 fen: lastAnalyzedFenRef.current || fenRef.current,
                 score: parsed.score,
-                label: parsed.label
+                label: parsed.label,
+                depth
               };
               dirtyRef.current.eval = true;
             }
@@ -515,6 +549,10 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
     scanQueueRef.current = [];
     setScanQueueLength(0);
     currentScanEvalRef.current = null;
+  }, [sendWs]);
+
+  const upgradeMainEngine = useCallback(() => {
+    sendWs({ type: 'upgrade_main_engine' });
   }, [sendWs]);
 
   const resetForNewGame = useCallback(() => {
@@ -566,6 +604,7 @@ export function useAnalysisSocket(options: UseAnalysisSocketOptions) {
     isScanning,
     scanQueueLength,
     startMainAnalysis,
+    upgradeMainEngine,
     stopScan,
     resetForNewGame,
     enqueueScanTasks

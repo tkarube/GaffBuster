@@ -6,6 +6,7 @@ import type {
   MoveQuality,
   MoveStats,
   PlayerColor,
+  SavedEvaluation,
   StatCategory
 } from '../types/chess';
 
@@ -31,6 +32,16 @@ export function formatEvalScore(val: number): string {
   if (Math.abs(val) >= 9.9) return val > 0 ? 'M+' : 'M-';
   const sign = val > 0 ? '+' : '-';
   return `${sign}${Math.abs(val).toFixed(2)}`;
+}
+
+/**
+ * Parse search depth from a Stockfish UCI info line (e.g. "info depth 24 ...").
+ */
+export function parseStockfishDepth(line: string): number | null {
+  const match = line.match(/\bdepth\s+(\d+)/);
+  if (!match) return null;
+  const depth = parseInt(match[1], 10);
+  return Number.isNaN(depth) ? null : depth;
 }
 
 /**
@@ -238,28 +249,77 @@ export function getGraphDisplayEval(
 }
 
 /**
- * Overlay a live real-time engine evaluation onto the active move index of graph data.
- * Returns the original array reference when no update is needed.
+ * Resolve the effective search depth of a persisted evaluation entry.
+ * Entries with an explicit `depth` use it directly; legacy bot entries (which include `fen`)
+ * inherit the file-level fallback depth; legacy scan entries lacking both `depth` and `fen`
+ * return 0 so real-time or deeper evaluations can upgrade them.
  */
-export function applyLiveEvalToGraph(
-  data: GraphPoint[],
-  currentIndex: number,
-  liveScore: number | null
-): GraphPoint[] {
-  if (liveScore === null || currentIndex < 0 || currentIndex >= data.length) {
-    return data;
+export function resolveSavedEntryDepth(entry: SavedEvaluation, fallbackDepth: number): number {
+  if (typeof entry.depth === 'number') return entry.depth;
+  if (entry.fen) return fallbackDepth;
+  return 0;
+}
+
+/**
+ * Compute user and opponent move quality stats from a list of graph points.
+ */
+export function computeMoveStats(
+  points: GraphPoint[],
+  userColor: PlayerColor | null
+): { userStats: MoveStats; opponentStats: MoveStats } {
+  const userStats = createEmptyStats();
+  const opponentStats = createEmptyStats();
+
+  for (let i = 1; i < points.length; i++) {
+    const point = points[i];
+    if (!point.analyzed || !point.quality || point.quality === 'normal') continue;
+    const playerMoved: PlayerColor = i % 2 !== 0 ? 'w' : 'b';
+    const target = userColor === playerMoved ? userStats : opponentStats;
+    incrementMoveStats(target, point.quality);
   }
-  const current = data[currentIndex];
-  if (current.analyzed && Math.abs(current.eval - liveScore) < 0.001) {
-    return data;
+
+  return { userStats, opponentStats };
+}
+
+/**
+ * Update a graph point only when the incoming evaluation has a strictly deeper search depth
+ * (or the point has not been analyzed yet). Refreshes move quality for the updated move and
+ * the immediately following move. Returns null if no update should be applied.
+ */
+export function updateGraphPointIfDeeper(
+  points: GraphPoint[],
+  index: number,
+  score: number,
+  depth: number
+): GraphPoint[] | null {
+  if (index <= 0 || index >= points.length || depth <= 0) {
+    return null;
   }
-  const next = data.slice();
-  next[currentIndex] = {
+  const current = points[index];
+  const currentDepth = current.analyzed ? (current.depth ?? 0) : 0;
+  if (current.analyzed && depth <= currentDepth) {
+    return null;
+  }
+
+  const updated = points.slice();
+  const prevEval = updated[index - 1]?.eval ?? 0;
+  updated[index] = {
     ...current,
-    eval: liveScore,
+    eval: score,
+    depth,
+    quality: classifyMoveQuality(score, prevEval, index),
     analyzed: true
   };
-  return next;
+
+  if (index + 1 < updated.length && updated[index + 1].analyzed) {
+    const nextPoint = updated[index + 1];
+    updated[index + 1] = {
+      ...nextPoint,
+      quality: classifyMoveQuality(nextPoint.eval, score, index + 1)
+    };
+  }
+
+  return updated;
 }
 
 /**

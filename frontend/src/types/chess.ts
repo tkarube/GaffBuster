@@ -16,8 +16,16 @@ export type StatCategory = Exclude<MoveQuality, 'normal'>;
 export interface GraphPoint {
   move: number;
   eval: number;
+  depth?: number;
   quality?: MoveQuality;
   analyzed?: boolean;
+}
+
+export interface LiveEvaluation {
+  fen: string;
+  score: number;
+  label: string;
+  depth: number;
 }
 
 export interface MoveStats {
@@ -88,6 +96,8 @@ export interface LocalGame {
 export interface SavedEvaluation {
   move: number;
   eval: number | string;
+  fen?: string;
+  depth?: number;
   quality?: MoveQuality;
 }
 

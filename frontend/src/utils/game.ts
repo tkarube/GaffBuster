@@ -87,12 +87,18 @@ export function readLocalAnalysis(gameId: string): LocalAnalysisCache | null {
 export function writeLocalAnalysis(
   gameId: string,
   evaluations: SavedEvaluation[],
-  completed?: boolean
+  completed?: boolean,
+  analysisDepth?: number
 ): void {
   if (!gameId || typeof localStorage === 'undefined') return;
-  const payload: LocalAnalysisCache = completed
-    ? { evaluations, completed: true }
-    : { evaluations };
+  const existing = readLocalAnalysis(gameId);
+  const resolvedCompleted = completed ?? existing?.completed;
+  const resolvedDepth = analysisDepth ?? existing?.analysisDepth;
+  const payload: LocalAnalysisCache = {
+    evaluations,
+    ...(resolvedCompleted ? { completed: true } : {}),
+    ...(resolvedDepth !== undefined ? { analysisDepth: resolvedDepth } : {})
+  };
   localStorage.setItem(`${LOCAL_CACHE_PREFIX}${gameId}`, JSON.stringify(payload));
 }
 
